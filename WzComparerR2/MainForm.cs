@@ -746,6 +746,11 @@ namespace WzComparerR2
         {
             foreach (Wz_Structure wzs in openedWz)
             {
+                // Exclude a Base.wz with minor patches applied, so the same file without patches can be opened separately.
+                if (wzs.MinorPatchNames.Count > 0)
+                {
+                    continue;
+                }
                 foreach (Wz_File wz_f in wzs.wz_files)
                 {
                     if (string.Compare(wz_f.Header.FileName, wzFilePath, true) == 0)
@@ -1743,6 +1748,105 @@ namespace WzComparerR2
         #endregion
 
         #region contextMenuStrip1
+        private void contextMenuStrip1_Opening(object sender, CancelEventArgs e)
+        {
+            // Show only for Base.wz.
+            Wz_Node node = advTree1.SelectedNode?.AsWzNode();
+            tsmi1AppendMinorPatch.Visible = node?.Value is Wz_File wzFile
+                && wzFile.Type == Wz_Type.Base
+                && !wzFile.IsSubDir;
+        }
+
+        /// <summary>Adds nodes newly created by the minor patch to the tree (under <paramref name="rootTreeNode"/>).</summary>
+        private void AddCreatedPatchNodesToTree(Node rootTreeNode, Wz_Node rootWzNode, IEnumerable<Wz_Node> createdNodes)
+        {
+            foreach (Wz_Node created in createdNodes)
+            {
+                // Builds the path from created to rootWzNode and walks the tree side along it.
+                var chain = new List<Wz_Node>();
+                Wz_Node cursor = created.ParentNode;
+                while (cursor != null && cursor != rootWzNode)
+                {
+                    chain.Insert(0, cursor);
+                    cursor = cursor.ParentNode;
+                }
+                if (cursor != rootWzNode)
+                {
+                    continue;
+                }
+
+                Node treeCursor = rootTreeNode;
+                foreach (Wz_Node wzNode in chain)
+                {
+                    treeCursor = treeCursor?.Nodes.Cast<Node>().FirstOrDefault(n => n.AsWzNode() == wzNode);
+                }
+                if (treeCursor != null && !treeCursor.Nodes.Cast<Node>().Any(n => n.AsWzNode() == created))
+                {
+                    treeCursor.Nodes.Add(createNode(created));
+                }
+            }
+        }
+
+        private async void tsmi1AppendMinorPatch_Click(object sender, EventArgs e)
+        {
+            Wz_Node node = advTree1.SelectedNode?.AsWzNode();
+            if (!(node?.Value is Wz_File wzFile) || wzFile.Type != Wz_Type.Base || wzFile.WzStructure == null)
+            {
+                return;
+            }
+
+            string fileName;
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Select a minor patch file (Data.wz).";
+                dlg.Filter = "Data.wz (minor patch file)|*.wz;*.img|All files|*.*";
+                dlg.FileName = "Data.wz";
+                if (dlg.ShowDialog(this) != DialogResult.OK)
+                {
+                    return;
+                }
+                fileName = dlg.FileName;
+            }
+
+            try
+            {
+                var result = wzFile.WzStructure.AppendMinorPatch(fileName);
+                if (result.CreatedNodes.Count > 0 && advTree1.SelectedNode != null)
+                {
+                    this.AddCreatedPatchNodesToTree(advTree1.SelectedNode, node, result.CreatedNodes);
+                }
+                if (result.AppliedCount > 0 && advTree1.SelectedNode != null)
+                {
+                    // Change only the display text (Wz_Node.Text is used for type detection etc., so it is left unchanged).
+                    advTree1.SelectedNode.Text = node.Text + "+" + string.Join("+", wzFile.WzStructure.MinorPatchNames);
+                }
+                labelItemStatus.Text = $"Minor patch applied: {result.AppliedCount} entries ({result.RemovedCount} removed, {result.CreatedNodes.Count} new, {result.Skipped.Count} skipped)";
+                // Reload StringLinker if String/Item/Etc/Quest was changed.
+                if (result.AffectedTypes.Overlaps(new[] { Wz_Type.String, Wz_Type.Item, Wz_Type.Etc, Wz_Type.Quest }))
+                {
+                    labelItemStatus.Text = "Reloading StringLinker...";
+                    var stringFile = wzFile.WzStructure.wz_files.FirstOrDefault(f => f.Type == Wz_Type.String);
+                    bool linked = stringFile != null && await Task.Run(() => this.stringLinker.Load(stringFile));
+                    labelItemStatus.Text = $"Minor patch applied: {result.AppliedCount} entries ({result.RemovedCount} removed, {result.CreatedNodes.Count} new, {result.Skipped.Count} skipped)"
+                        + (linked ? ", StringLinker updated" : ", StringLinker update failed");
+                }
+
+                if (result.Skipped.Count > 0)
+                {
+                    string list = string.Join("\r\n", result.Skipped.Take(10));
+                    if (result.Skipped.Count > 10)
+                    {
+                        list += $"\r\n... and {result.Skipped.Count - 10} more";
+                    }
+                    MessageBoxEx.Show(this, $"Skipped {result.Skipped.Count} entries because their targets were not found.\r\n\r\n{list}", "Minor Patch");
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBoxEx.Show(this, ex.ToString(), "嗯?");
+            }
+        }
+
         private void tsmi1Sort_Click(object sender, EventArgs e)
         {
             if (openedWz.Count > 0)

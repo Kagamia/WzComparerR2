@@ -32,6 +32,105 @@ namespace WzComparerR2.WzLib
         private bool checEnc;
         private Stream stream;
         private Wz_CryptoKeyType encType;
+        private List<MinorPatchEntry> minorPatches;
+        private bool patchOnly;
+
+        /// <summary>Whether this img was newly created by a minor patch (it has no entity in the original file, and its content comes only from the patch).</summary>
+        public bool IsPatchOnly => this.patchOnly;
+
+        internal void MarkAsPatchOnly()
+        {
+            this.patchOnly = true;
+        }
+
+        private sealed class MinorPatchEntry
+        {
+            public string[] Path;
+            public Wz_Node Source; // null for removal entries
+        }
+
+        /// <summary>
+        /// Number of override/removal entries added by the minor patch (Data.wz).
+        /// </summary>
+        public int MinorPatchCount => this.minorPatches?.Count ?? 0;
+
+        /// <summary>
+        /// Registers a minor patch entry. It is applied automatically when the img is extracted (including re-extraction).
+        /// If the img is already extracted, the entry is applied immediately.
+        /// </summary>
+        /// <param name="propertyPath">Property path inside the img.</param>
+        /// <param name="source">Patch source node. It is deep-copied when applied. Not used when <paramref name="remove"/> is true.</param>
+        /// <param name="remove">If true, removes the node at <paramref name="propertyPath"/>.</param>
+        public void AddMinorPatch(string[] propertyPath, Wz_Node source, bool remove = false)
+        {
+            if (propertyPath == null || propertyPath.Length == 0)
+                throw new ArgumentException("propertyPath is empty.", nameof(propertyPath));
+            if (!remove && source == null)
+                throw new ArgumentNullException(nameof(source));
+
+            var entry = new MinorPatchEntry { Path = propertyPath, Source = remove ? null : source };
+            (this.minorPatches ??= new List<MinorPatchEntry>()).Add(entry);
+            if (this.extr)
+            {
+                ApplyMinorPatch(this.Node, entry);
+            }
+        }
+
+        private void ApplyMinorPatches()
+        {
+            if (this.minorPatches == null)
+                return;
+            foreach (var entry in this.minorPatches)
+            {
+                ApplyMinorPatch(this.Node, entry);
+            }
+        }
+
+        private static void ApplyMinorPatch(Wz_Node root, MinorPatchEntry entry)
+        {
+            string[] path = entry.Path;
+            string name = path[path.Length - 1];
+
+            if (entry.Source == null)
+            {
+                // Removal: does nothing if the node does not exist
+                Wz_Node parent = root;
+                for (int i = 0; i < path.Length - 1 && parent != null; i++)
+                {
+                    parent = parent.Nodes[path[i]];
+                }
+                Wz_Node victim = parent?.Nodes[name];
+                if (victim != null)
+                {
+                    parent.Nodes.Remove(victim);
+                }
+                return;
+            }
+
+            Wz_Node cursor = root;
+            for (int i = 0; i < path.Length - 1; i++)
+            {
+                cursor = cursor.Nodes[path[i]] ?? cursor.Nodes.Add(path[i]);
+            }
+
+            var copy = (Wz_Node)entry.Source.Clone();
+            copy.Text = name;
+
+            Wz_Node target = cursor.Nodes[name];
+            if (target == null)
+            {
+                cursor.Nodes.Add(copy);
+            }
+            else
+            {
+                target.Value = copy.Value;
+                target.Nodes.Clear();
+                foreach (Wz_Node child in copy.Nodes.ToList())
+                {
+                    target.Nodes.Add(child);
+                }
+            }
+        }
 
         public string Name { get; set; }
         public IMapleStoryFile WzFile { get; set; }
@@ -77,6 +176,17 @@ namespace WzComparerR2.WzLib
 
         public bool TryExtract(out Exception e)
         {
+            if (this.patchOnly)
+            {
+                // An img with no entity: if not yet extracted, build its content from the patch only.
+                if (!this.extr)
+                {
+                    this.extr = true;
+                    this.ApplyMinorPatches();
+                }
+                e = null;
+                return true;
+            }
             if (!this.extr)
             {
                 if (this.stream == null)
@@ -182,6 +292,8 @@ namespace WzComparerR2.WzLib
                         return false;
                     }
                 }
+
+                this.ApplyMinorPatches();
             }
             e = null;
             return true;
@@ -231,6 +343,10 @@ namespace WzComparerR2.WzLib
 
         public virtual Stream OpenRead()
         {
+            if (this.patchOnly)
+            {
+                throw new NotSupportedException("An img added by a minor patch has no data stream: " + this.Name);
+            }
             if (this.stream == null)
             {
                 this.stream = new PartialStream(this.WzFile.FileStream, this.Offset, this.Size, true);

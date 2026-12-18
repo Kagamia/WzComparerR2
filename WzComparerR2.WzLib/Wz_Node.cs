@@ -278,6 +278,16 @@ namespace WzComparerR2.WzLib
                 this.innerCollection.Add(item);
             }
 
+            public bool Remove(Wz_Node item)
+            {
+                if (item == null || this.innerCollection == null || item.parentNode != this.owner)
+                {
+                    return false;
+                }
+                this.innerCollection.Remove(item);
+                return true;
+            }
+
             public void Sort()
             {
                 this.innerCollection?.Sort();
@@ -369,7 +379,7 @@ namespace WzComparerR2.WzLib
                     }
                 }
 
-                private void Remove(Wz_Node item)
+                public void Remove(Wz_Node item)
                 {
                     int index = this.items.IndexOf(item);
                     if (index < 0)
