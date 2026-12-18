@@ -23,10 +23,15 @@ namespace WzComparerR2.WzLib
 
         public List<Wz_File> wz_files;
         public List<IMapleStoryFile> ms_files;
+        private readonly List<Wz_File> minorPatchFiles = new List<Wz_File>();
+        private readonly List<string> minorPatchNames = new List<string>();
         public Wz_Crypto encryption;
         public Wz_Node WzNode;
         public int img_number;
         public bool has_basewz;
+
+        /// <summary>File names of the applied minor patches, in the order applied.</summary>
+        public IReadOnlyList<string> MinorPatchNames => this.minorPatchNames;
 
         public Encoding TextEncoding { get; set; }
         public bool AutoDetectExtFiles { get; set; }
@@ -48,6 +53,12 @@ namespace WzComparerR2.WzLib
                 f.Dispose();
             }
             this.ms_files.Clear();
+            foreach (Wz_File f in this.minorPatchFiles)
+            {
+                f.Close();
+            }
+            this.minorPatchFiles.Clear();
+            this.minorPatchNames.Clear();
             this.encryption.Reset();
             this.img_number = 0;
             this.has_basewz = false;
@@ -208,6 +219,175 @@ namespace WzComparerR2.WzLib
                 file?.Close();
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Loads Data.wz (a minor patch in IMG format exported from WZ) and applies it over the opened WZ files.
+        /// Node names directly under the root of Data.wz are full paths such as "String\Eqp.img\Eqp\Weapon\1703962\desc":
+        /// the first element is the Wz_Type, followed by the directories up to the img, then the property path inside the img.
+        /// Entries whose name starts with '-' remove the node at that path.
+        /// The patch is applied when the target img is extracted, so it persists after the img is re-extracted.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The file cannot be read as an IMG.</exception>
+        public MinorPatchResult AppendMinorPatch(string fileName)
+        {
+            Wz_File file = null;
+            try
+            {
+                file = new Wz_File(fileName, this);
+                file.TextEncoding = this.TextEncoding;
+                var node = new Wz_Node(Path.GetFileName(fileName)) { Value = file };
+                file.Node = node;
+                var imgNode = new Wz_Node(node.Text);
+                var img = new Wz_Image(node.Text, (int)file.FileStream.Length, 0, 0, 0, file)
+                {
+                    OwnerNode = imgNode,
+                    Offset = 0,
+                    IsChecksumChecked = true
+                };
+                imgNode.Value = img;
+                node.Nodes.Add(imgNode);
+
+                if (!img.TryExtract(out var ex) || img.Node.Nodes.Count == 0)
+                {
+                    throw new InvalidDataException("The file cannot be read as an IMG, or it is empty.", ex);
+                }
+
+                var result = new MinorPatchResult();
+                foreach (Wz_Node entry in img.Node.Nodes)
+                {
+                    // An entry starting with '-' represents removal of the node at that path.
+                    string entryPath = entry.Text ?? string.Empty;
+                    bool remove = entryPath.StartsWith("-", StringComparison.Ordinal);
+                    string[] path = (remove ? entryPath.Substring(1) : entryPath).Split('\\');
+                    if (!this.TryFindMinorPatchTarget(path, !remove, file, result.CreatedNodes, out Wz_Image targetImg, out int propStart))
+                    {
+                        result.Skipped.Add(entry.Text);
+                        continue;
+                    }
+                    targetImg.AddMinorPatch(path.Skip(propStart).ToArray(), entry, remove);
+                    result.AppliedCount++;
+                    if (Enum.TryParse(path[0], true, out Wz_Type patchedType))
+                    {
+                        result.AffectedTypes.Add(patchedType);
+                    }
+                    if (remove)
+                    {
+                        result.RemovedCount++;
+                    }
+                }
+
+                if (result.AppliedCount > 0)
+                {
+                    this.minorPatchFiles.Add(file);
+                    this.minorPatchNames.Add(Path.GetFileName(fileName));
+                    // Keep it open because canvases etc. in the patch reference it
+                }
+                else
+                {
+                    file.Close();
+                }
+                return result;
+            }
+            catch
+            {
+                file?.Close();
+                throw;
+            }
+        }
+
+        private bool TryFindMinorPatchTarget(string[] path, bool createMissing, Wz_File patchFile, List<Wz_Node> createdTops, out Wz_Image img, out int propertyStart)
+        {
+            img = null;
+            propertyStart = 0;
+            if (path.Length < 3 || !Enum.TryParse(path[0], true, out Wz_Type type) || type == Wz_Type.Unknown)
+            {
+                return false;
+            }
+
+            var roots = new List<Wz_Node>();
+            Wz_File baseWz = null;
+            foreach (Wz_File wzf in this.wz_files)
+            {
+                if (wzf.Type == type && !wzf.IsSubDir && wzf.Node != null && wzf.Node.Nodes.Count > 0)
+                {
+                    roots.Add(wzf.Node);
+                }
+                else if (wzf.Type == Wz_Type.Base && !wzf.IsSubDir)
+                {
+                    baseWz = wzf;
+                }
+            }
+            if (roots.Count == 0 && baseWz != null)
+            {
+                // New layout (each WZ directory is placed under Base.wz)
+                Wz_Node dir = baseWz.Node.Nodes[type.ToString()];
+                if (dir != null && dir.Nodes.Count > 0)
+                {
+                    roots.Add(dir);
+                }
+            }
+
+            foreach (Wz_Node root in roots)
+            {
+                Wz_Node cursor = root;
+                for (int i = 1; i < path.Length - 1 && cursor != null; i++)
+                {
+                    cursor = cursor.Nodes[path[i]];
+                    var candidate = cursor?.GetValue<Wz_Image>();
+                    if (candidate != null)
+                    {
+                        img = candidate;
+                        propertyStart = i + 1;
+                        return true;
+                    }
+                }
+            }
+
+            // The target img does not exist in the client: create the img (and any intermediate directories) as a newly added patch.
+            if (createMissing && roots.Count > 0)
+            {
+                int imgIndex = -1;
+                for (int i = 1; i < path.Length - 1; i++)
+                {
+                    if (path[i].EndsWith(".img", StringComparison.OrdinalIgnoreCase))
+                    {
+                        imgIndex = i;
+                        break;
+                    }
+                }
+                if (imgIndex < 0)
+                {
+                    return false;
+                }
+
+                Wz_Node cursor = roots[0];
+                Wz_Node createdTop = null;
+                for (int i = 1; i <= imgIndex; i++)
+                {
+                    Wz_Node next = cursor.Nodes[path[i]];
+                    if (next == null)
+                    {
+                        next = cursor.Nodes.Add(path[i]);
+                        createdTop ??= next;
+                        if (i == imgIndex)
+                        {
+                            var newImg = new Wz_Image(path[i], 0, 0, 0, 0, patchFile) { OwnerNode = next };
+                            newImg.MarkAsPatchOnly();
+                            next.Value = newImg;
+                        }
+                    }
+                    cursor = next;
+                }
+                if (createdTop != null)
+                {
+                    createdTops.Add(createdTop);
+                }
+                img = cursor.GetValue<Wz_Image>();
+                propertyStart = imgIndex + 1;
+                return img != null;
+            }
+            return false;
         }
 
         public void LoadKMST1125DataWz(string fileName)
@@ -396,6 +576,24 @@ namespace WzComparerR2.WzLib
                 this.encryption.Pkg1EncType = pkg1KeyType;
             if (pkg2KeyType != Wz_CryptoKeyType.Unknown)
                 this.encryption.Pkg2EncType = pkg2KeyType;
+        }
+
+        public class MinorPatchResult
+        {
+            /// <summary>Number of entries whose target img was found and registered.</summary>
+            public int AppliedCount { get; internal set; }
+
+            /// <summary>Number of AppliedCount entries that remove nodes.</summary>
+            public int RemovedCount { get; internal set; }
+
+            /// <summary>Wz_Types the patch was applied to.</summary>
+            /// <summary>Top-level img/directory nodes newly created by the patch.</summary>
+            public List<Wz_Node> CreatedNodes { get; } = new List<Wz_Node>();
+
+            public HashSet<Wz_Type> AffectedTypes { get; } = new HashSet<Wz_Type>();
+
+            /// <summary>Paths of entries whose target was not found.</summary>
+            public List<string> Skipped { get; } = new List<string>();
         }
 
         #region Global Settings

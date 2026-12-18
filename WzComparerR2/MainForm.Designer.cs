@@ -228,6 +228,7 @@
             this.toolStripMenuItem3 = new System.Windows.Forms.ToolStripSeparator();
             this.tsmi1Export = new System.Windows.Forms.ToolStripMenuItem();
             this.tsmi1DumpAsXml = new System.Windows.Forms.ToolStripMenuItem();
+            this.tsmi1AppendMinorPatch = new System.Windows.Forms.ToolStripMenuItem();
             this.nodeConnector1 = new DevComponents.AdvTree.NodeConnector();
             this.elementStyle1 = new DevComponents.DotNetBar.ElementStyle();
             this.listViewExString = new DevComponents.DotNetBar.Controls.ListViewEx();
@@ -2698,8 +2699,10 @@
             this.tsmi1Sort,
             this.toolStripMenuItem3,
             this.tsmi1Export,
-            this.tsmi1DumpAsXml});
+            this.tsmi1DumpAsXml,
+            this.tsmi1AppendMinorPatch});
             this.contextMenuStrip1.Name = "contextMenuStrip1";
+            this.contextMenuStrip1.Opening += new System.ComponentModel.CancelEventHandler(this.contextMenuStrip1_Opening);
             this.contextMenuStrip1.Size = new System.Drawing.Size(155, 76);
             // 
             // tsmi1Sort
@@ -2727,6 +2730,14 @@
             this.tsmi1DumpAsXml.Size = new System.Drawing.Size(154, 22);
             this.tsmi1DumpAsXml.Text = "&Dump as Xml";
             this.tsmi1DumpAsXml.Click += new System.EventHandler(this.tsmi1DumpAsXml_Click);
+            // 
+            // tsmi1AppendMinorPatch
+            // 
+            this.tsmi1AppendMinorPatch.Name = "tsmi1AppendMinorPatch";
+            this.tsmi1AppendMinorPatch.Size = new System.Drawing.Size(154, 22);
+            this.tsmi1AppendMinorPatch.Text = "Append Minor Patch";
+            this.tsmi1AppendMinorPatch.Visible = false;
+            this.tsmi1AppendMinorPatch.Click += new System.EventHandler(this.tsmi1AppendMinorPatch_Click);
             // 
             // elementStyle1
             // 
@@ -3260,6 +3271,7 @@
         private DevComponents.DotNetBar.ComboBoxItem cmbItemAniNames;
         private DevComponents.DotNetBar.ButtonItem buttonItemUpdate;
         private System.Windows.Forms.ToolStripMenuItem tsmi1DumpAsXml;
+        private System.Windows.Forms.ToolStripMenuItem tsmi1AppendMinorPatch;
         private DevComponents.Editors.ComboItem comboItem18;
         private DevComponents.DotNetBar.Controls.CheckBoxX chkResolvePngLink;
         private DevComponents.DotNetBar.ComboBoxItem cmbItemSkins;
