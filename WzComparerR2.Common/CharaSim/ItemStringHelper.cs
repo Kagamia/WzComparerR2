@@ -383,6 +383,9 @@ namespace WzComparerR2.CharaSim
                 case GearType.gram: return "光之枪";
                 case GearType.keir: return "铠尔";
 
+                case GearType.carta: return "卡勒塔";
+                case GearType.magicQuill: return "魔法羽毛笔";
+
                 default: return null;
             }
         }
@@ -528,6 +531,9 @@ namespace WzComparerR2.CharaSim
 
                 case GearType.longSword:
                 case GearType.yeouiGem: return GetExtraJobReqString(161);
+
+                case GearType.carta:
+                case GearType.magicQuill: return GetExtraJobReqString(192);
                 default: return null;
             }
         }
@@ -571,6 +577,7 @@ namespace WzComparerR2.CharaSim
                 case 175: return "墨玄可穿戴装备";
                 case 181: return "艾利尔可穿戴装备";
                 case 182: return "施亚可穿戴装备";
+                case 192: return "蕾媞可穿戴装备";
                 default: return null;
             }
         }
@@ -994,6 +1001,12 @@ namespace WzComparerR2.CharaSim
                 case 18212: return "施亚(4次)";
                 case 18214: return "施亚(6次)";
 
+                case 19001: return "蕾媞";
+                case 19200: return "蕾媞(1次)";
+                case 19210: return "蕾媞(2次)";
+                case 19211: return "蕾媞(3次)";
+                case 19212: return "蕾媞(4次)";
+                case 19214: return "蕾媞(6次)";
 
                 case 40000: return "5转";
                 case 40001: return "5转(战士)";

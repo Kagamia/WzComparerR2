@@ -579,6 +579,14 @@ namespace WzComparerR2.CharaSim
         /// <summary>
         /// 骑兽 199
         /// </summary>
-        taming3 = 199
+        taming3 = 199,
+        /// <summary>
+        /// 卡勒塔 1216
+        /// </summary> 
+        carta = 1216,
+        /// <summary>
+        /// 魔法羽毛笔 1726
+        /// </summary>
+        magicQuill = 1726,
     }
 }
