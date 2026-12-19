@@ -343,6 +343,8 @@ namespace WzComparerR2.CharaSim
                     return GearType.tuner;
                 case 1214:
                     return GearType.breathShooter;
+                case 1216:
+                    return GearType.carta;
                 case 1252:
                     return GearType.memorialStaff;
                 case 1253:
@@ -359,6 +361,8 @@ namespace WzComparerR2.CharaSim
                     return GearType.spear;
                 case 1433:
                     return GearType.gram;
+                case 1726:
+                    return GearType.magicQuill;
             }
             if (code / 10000 == 135)
             {
